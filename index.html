@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LinkScan</title><link rel="icon" href="/icon.svg">
+<style>
+:root{--bg:#0a0f1a;--p:#111827;--p2:#182234;--l:#25324a;--t:#e8eef9;--m:#8a98b3;--a:#2dd4bf;--ok:#34d399;--w:#f59e0b;--r:#f87171;--b:#60a5fa}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:radial-gradient(900px 400px at 80% -10%,#12324a55,transparent),var(--bg);color:var(--t);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh}
+button{font:inherit;cursor:pointer;border:0;color:inherit}
+input,select{font:inherit;color:var(--t);background:var(--bg);border:1px solid var(--l);border-radius:9px;padding:9px 11px;width:100%;outline:none}
+input:focus,select:focus{border-color:var(--a)}
+.btn{background:var(--a);color:#032b26;font-weight:700;padding:9px 16px;border-radius:9px}.btn.g{background:var(--p2);color:var(--t);font-weight:500}.btn.d{background:#3b1820;color:#fecaca}.btn.s{padding:6px 11px;font-size:13px}.btn:disabled{opacity:.5;cursor:not-allowed}
+#auth{min-height:100vh;display:grid;place-items:center}
+.card{background:var(--p);border:1px solid var(--l);border-radius:16px;padding:20px}
+.auth{width:340px;display:flex;flex-direction:column;gap:10px}.auth h1{margin:0;font-size:26px}.auth h1 b{color:var(--a)}
+.tabs{display:flex;background:var(--bg);border-radius:10px;padding:4px}.tabs button{flex:1;padding:8px;border-radius:8px;background:none;color:var(--m)}.tabs button.on{background:var(--p2);color:var(--t)}
+.err{color:#fca5a5;min-height:18px}
+#app{display:none;max-width:1180px;margin:0 auto;padding:14px 16px 60px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}.top .logo{font-size:22px;font-weight:800}.top .logo b{color:var(--a)}.sp{flex:1}
+.bell{display:flex;align-items:center;gap:8px;background:var(--p2);padding:6px 12px;border-radius:99px;cursor:pointer;user-select:none}
+.sw{width:34px;height:18px;border-radius:99px;background:#33405a;position:relative;transition:.2s}.sw::after{content:'';position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:.2s}.sw.on{background:var(--a)}.sw.on::after{left:18px}
+.grid2{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:16px;align-items:start}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}}
+h2{margin:0 0 10px;font-size:16px}label{display:block;color:var(--m);font-size:12px;margin:10px 0 4px}
+.file{border:1.5px dashed var(--l);border-radius:10px;padding:10px;background:var(--bg)}.file input{border:0;padding:0;background:none}
+details summary{cursor:pointer;color:var(--m);margin-top:12px}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chk{display:flex;gap:8px;align-items:center;color:var(--t);font-size:13px;margin:8px 0 0}.chk input{width:auto}
+.hint{color:var(--m);font-size:12px;margin-top:6px}code{background:var(--bg);padding:1px 5px;border-radius:5px;font-size:12px;word-break:break-all}
+.bar{height:8px;background:#1d2940;border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--a),#22d3ee);transition:width .6s}
+.jc{padding:14px;margin-bottom:10px;cursor:pointer}.jc:hover{border-color:#3a4c6b}
+.jc .h{display:flex;gap:10px;align-items:center;margin-bottom:8px}.jc .h b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.jc .meta{display:flex;flex-wrap:wrap;gap:14px;color:var(--m);font-size:12.5px;margin:8px 0}.jc .meta b{color:var(--t)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.bd{font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;text-transform:uppercase;letter-spacing:.4px}
+.bd.running{background:#0b3a2c;color:var(--ok)}.bd.queued{background:#2a3347;color:var(--m)}.bd.paused{background:#3d2e0a;color:var(--w)}.bd.done{background:#0d2f4d;color:var(--b)}.bd.error{background:#431a1f;color:var(--r)}
+.bd.running::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--ok);margin-right:6px;animation:pl 1s infinite}@keyframes pl{50%{opacity:.3}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:12px 0}
+.st{background:var(--p);border:1px solid var(--l);border-radius:14px;padding:14px}.st small{color:var(--m);display:block}.st .v{font-size:26px;font-weight:800;margin:2px 0}.st .s2{color:var(--m);font-size:12.5px}
+.ok{color:var(--ok)}.chip{display:inline-block;background:var(--p2);border-radius:7px;padding:2px 8px;margin:2px 4px 2px 0;font-size:12.5px}.chip.g{color:var(--ok)}
+.calc{background:var(--p);border:1px solid var(--l);border-left:3px solid var(--a);border-radius:12px;padding:12px 14px;margin:10px 0;font-size:13.5px}
+.now{font:12px ui-monospace,Menlo,monospace;color:var(--m);word-break:break-all;background:var(--bg);border-radius:8px;padding:8px 10px;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--l)}th{color:var(--m);font-weight:500}td.u{max-width:420px;word-break:break-all;font-family:ui-monospace,monospace;font-size:11.5px}
+.tb{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}.tb input{max-width:260px}.tb select{max-width:260px}
+.hg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.hc{background:var(--p);border:1px solid var(--l);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.hc .im{height:130px;background:repeating-conic-gradient(#1b2538 0 25%,#121a2a 0 50%) 0 0/16px 16px;display:grid;place-items:center}.hc img{max-width:100%;max-height:130px;object-fit:contain}
+.hc .bd2{padding:9px 10px;display:flex;flex-direction:column;gap:6px;flex:1}.hc .w{font-weight:700}.hc .u2{font:11px ui-monospace,monospace;color:var(--m);word-break:break-all;max-height:48px;overflow:hidden}
+.hc .b{display:flex;gap:6px}.hc .b button,.hc .b a{flex:1;text-align:center;background:var(--p2);color:var(--t);border-radius:8px;padding:6px;font-size:12.5px;text-decoration:none}.hc .b button.cp{background:var(--a);color:#032b26;font-weight:700}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#000d;border:1px solid var(--l);padding:10px 16px;border-radius:10px;display:none;z-index:50;max-width:92vw}
+.warn{background:#3d2e0a;color:#fcd34d;border-radius:10px;padding:8px 12px;margin:8px 0;font-size:13px}
+</style></head><body>
+<div id="auth"><div class="card auth"><h1>Link<b>Scan</b></h1><small style="color:var(--m)">sign in to run checks in the background</small>
+<div class="tabs"><button id="tL" class="on">Login</button><button id="tR">Register</button></div>
+<input id="u" placeholder="username" autocomplete="username" autocapitalize="none"><input id="p" type="password" placeholder="password" autocomplete="current-password">
+<div class="err" id="ae"></div><button class="btn" id="ag">Login</button></div></div>
+
+<div id="app">
+ <div class="top"><div class="logo">Link<b>Scan</b></div><div class="sp"></div>
+  <div class="bell" id="bell" title="Notify me when a check completes"><span>Notifications</span><span class="sw" id="bsw"></span></div>
+  <span id="who" style="color:var(--m)"></span><button class="btn g s" id="lo">Logout</button></div>
+ <div id="dash">
+  <div class="grid2">
+   <div class="card"><h2>New check</h2>
+    <label>History name</label><input id="nm" placeholder="e.g. Ben10 ring hunt">
+    <label>wordlist.txt (one word per line)</label><div class="file"><input type="file" id="fw" accept=".txt,text/plain"></div>
+    <label>linklist.txt (every link must contain <code>(Word)</code>)</label><div class="file"><input type="file" id="fl" accept=".txt,text/plain"></div>
+    <div class="hint">Example link: <code>https://dl.dir.freefiremobile.com/common/Local/IND/config/(Word)_1202_BD-256x107_en.png</code><br>Word <code>Ben10Ring</code> becomes <code>.../Ben10Ring_1202_BD-256x107_en.png</code></div>
+    <details><summary>Advanced speed settings</summary>
+     <div class="row"><div><label>Connections</label><input id="o_c" type="number" value="400"></div><div><label>Timeout (s)</label><input id="o_t" type="number" value="12"></div></div>
+     <div class="row"><div><label>Retries</label><input id="o_r" type="number" value="2"></div><div><label>Pipelining depth</label><input id="o_d" type="number" value="1"></div></div>
+     <div class="row"><div><label>Method</label><select id="o_m"><option value="auto">Auto (HEAD, falls back to GET)</option><option value="head">HEAD only</option><option value="get">GET (range 0-0)</option></select></div><div><label>Shards (CPU processes, 0 = auto)</label><input id="o_p" type="number" value="0"></div></div>
+     <label class="chk"><input type="checkbox" id="o_i" checked> Only count image responses as working</label>
+     <label class="chk"><input type="checkbox" id="o_e" checked> URL-encode words</label>
+     <div class="hint">More connections is faster but be considerate to the target server. If you see many 429 status codes, lower it.</div></details>
+    <div class="err" id="ne"></div><div class="bar" id="upb" style="display:none;margin-top:10px"><i style="width:0"></i></div>
+    <button class="btn" id="go" style="margin-top:12px;width:100%">Upload and start checking</button></div>
+   <div><h2>History</h2><div id="hist"></div></div>
+  </div></div>
+ <div id="jv" style="display:none"></div>
+</div>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fN = n => Number(n || 0).toLocaleString(), fD = s => { if (s == null) return '-'; s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + 'h ' : '') + (h || m ? String(m).padStart(h ? 2 : 1, '0') + 'm ' : '') + String(x).padStart(h || m ? 2 : 1, '0') + 's' };
+let ME = null, cur = null, jobs = [], prev = {}, hl = [], maxId = 0, minId = 0, nextCur = 0, lastOk = -1, hq = '', ht = -1, busy = 0;
+const toast = t => { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.display = 'none', 3200) };
+async function api(p, o = {}) {
+  const r = await fetch('/api' + p, { credentials: 'same-origin', ...o });
+  if (r.status === 401 && p !== '/login' && p !== '/register') { showAuth(); throw new Error('login required') }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.detail || r.statusText); return j;
+}
+const post = (p, b) => api(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b || {}) });
+
+/* ---------- auth ---------- */
+let mode = 'login';
+$('#tL').onclick = () => setMode('login'); $('#tR').onclick = () => setMode('reg');
+function setMode(m) { mode = m; $('#tL').classList.toggle('on', m === 'login'); $('#tR').classList.toggle('on', m === 'reg'); $('#ag').textContent = m === 'reg' ? 'Create account' : 'Login'; $('#ae').textContent = '' }
+$('#ag').onclick = async () => { try { await post(mode === 'reg' ? '/register' : '/login', { username: $('#u').value, password: $('#p').value }); boot() } catch (e) { $('#ae').textContent = e.message } };
+$('#p').onkeydown = e => { if (e.key === 'Enter') $('#ag').click() };
+$('#lo').onclick = async () => { await post('/logout'); showAuth() };
+function showAuth() { $('#auth').style.display = 'grid'; $('#app').style.display = 'none'; ME = null }
+async function boot() {
+  try { ME = await api('/me') } catch { return showAuth() }
+  $('#auth').style.display = 'none'; $('#app').style.display = 'block'; $('#who').textContent = ME.username; bellUi();
+  const m = location.hash.match(/job=(\w+)/); if (m) openJob(m[1]); else home();
+}
+
+/* ---------- notifications ---------- */
+function bellUi() { $('#bsw').classList.toggle('on', ME.notify && 'Notification' in window && Notification.permission === 'granted') }
+const b64 = s => Uint8Array.from(atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+$('#bell').onclick = async () => {
+  const on = !$('#bsw').classList.contains('on');
+  try {
+    if (on) {
+      if (!('Notification' in window)) return toast('This browser does not support notifications');
+      let p = Notification.permission; if (p === 'default') p = await Notification.requestPermission();
+      if (p !== 'granted') return toast('Notifications are blocked in your browser settings');
+      await post('/notify', { on: true }); ME.notify = true;
+      if (ME.vapid && 'serviceWorker' in navigator && 'PushManager' in window) {
+        const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+        const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(ME.vapid) });
+        await post('/push/subscribe', { subscription: sub.toJSON() });
+      }
+      toast('Notifications on. You will be notified when a check completes'); beep(0.05);
+    } else {
+      await post('/notify', { on: false }); ME.notify = false;
+      try { const reg = await navigator.serviceWorker.getRegistration(); const s = reg && await reg.pushManager.getSubscription(); if (s) { await post('/push/unsubscribe', { endpoint: s.endpoint }); await s.unsubscribe() } } catch {}
+      toast('Notifications off');
+    }
+  } catch (e) { toast(e.message) }
+  bellUi();
+};
+function beep(v = .15) { try { const a = new (window.AudioContext || webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.frequency.value = 880; g.gain.value = v; o.connect(g); g.connect(a.destination); o.start(); setTimeout(() => { o.frequency.value = 1320 }, 140); setTimeout(() => { o.stop(); a.close() }, 320) } catch {} }
+function doneAlert(j) {
+  if (!ME || !ME.notify) return; beep();
+  if ('Notification' in window && Notification.permission === 'granted') try { new Notification('Check completed', { body: `${j.name}: ${fN(j.ok)} working links found`, tag: j.id, icon: '/icon.svg' }) } catch {}
+}
+function watch(list) { list.forEach(j => { if (prev[j.id] && prev[j.id] !== 'done' && j.state === 'done') { doneAlert(j); toast(`Completed: ${j.name}`) } prev[j.id] = j.state }) }
+
+/* ---------- new check ---------- */
+$('#go').onclick = async () => {
+  const fw = $('#fw').files[0], fl = $('#fl').files[0], ne = $('#ne'); ne.textContent = '';
+  if (!fw || !fl) return ne.textContent = 'Choose both wordlist.txt and linklist.txt';
+  const head = await fl.slice(0, 200000).text(); if (!/\(word\)/i.test(head)) return ne.textContent = 'The (Word) placeholder is required in the links, e.g. https://site.com/path/(Word)_1202.png';
+  const fd = new FormData(); fd.append('name', $('#nm').value); fd.append('wordlist', fw); fd.append('linklist', fl);
+  fd.append('conns', $('#o_c').value); fd.append('timeout', $('#o_t').value); fd.append('retries', $('#o_r').value); fd.append('depth', $('#o_d').value); fd.append('method', $('#o_m').value); fd.append('procs', $('#o_p').value);
+  fd.append('require_image', $('#o_i').checked ? '1' : '0'); fd.append('encode', $('#o_e').checked ? '1' : '0');
+  const x = new XMLHttpRequest(), pb = $('#upb'); pb.style.display = 'block'; $('#go').disabled = true;
+  x.upload.onprogress = e => { if (e.lengthComputable) pb.firstChild.style.width = (e.loaded / e.total * 100) + '%' };
+  x.onload = () => {
+    pb.style.display = 'none'; $('#go').disabled = false; let j = {}; try { j = JSON.parse(x.responseText) } catch {}
+    if (x.status === 200) { toast(`Started: ${fN(j.words)} words x ${fN(j.links)} links = ${fN(j.total)} checks`); $('#fw').value = $('#fl').value = ''; openJob(j.id) } else ne.textContent = j.detail || 'Upload failed';
+  };
+  x.onerror = () => { pb.style.display = 'none'; $('#go').disabled = false; ne.textContent = 'Network error while uploading' };
+  x.open('POST', '/api/jobs'); x.send(fd);
+};
+
+/* ---------- history ---------- */
+function home() { cur = null; location.hash = ''; $('#dash').style.display = 'block'; $('#jv').style.display = 'none'; loadList() }
+async function loadList() {
+  try { jobs = await api('/jobs') } catch { return } watch(jobs);
+  if (cur) return;
+  $('#hist').innerHTML = jobs.length ? jobs.map(j => `<div class="card jc" data-id="${j.id}"><div class="h"><b>${esc(j.name)}</b><span class="bd ${j.state}">${j.state}</span></div>
+   <div class="bar"><i style="width:${Math.min(100, j.pct)}%"></i></div>
+   <div class="meta"><span><b>${fN(j.chk)}</b> / ${fN(j.total)} checked (${j.pct}%)</span><span class="ok"><b>${fN(j.ok)}</b> working</span>${j.state === 'running' ? `<span><b>${fN(j.rps)}</b>/s</span><span>ETA <b>${fD(j.eta)}</b></span>` : ''}<span>${new Date(j.created * 1000).toLocaleString()}</span></div>
+   <div class="acts">${j.state === 'running' || j.state === 'queued' ? `<button class="btn g s" data-a="pause">Pause</button>` : j.state !== 'done' ? `<button class="btn s" data-a="resume">Resume</button>` : ''}<button class="btn g s" data-a="recheck">Re-check</button><button class="btn g s" data-a="rename">Rename</button><button class="btn d s" data-a="delete">Delete</button></div></div>`).join('') : '<div class="card" style="color:var(--m)">No checks yet. Upload a wordlist and a linklist to start.</div>';
+}
+$('#hist').onclick = e => { const c = e.target.closest('.jc'); if (!c) return; const a = e.target.dataset.a; if (a) return act(c.dataset.id, a); openJob(c.dataset.id) };
+async function act(id, a) {
+  try {
+    if (a === 'delete') { if (!confirm('Delete this check, its results and files?')) return; await api('/jobs/' + id, { method: 'DELETE' }); toast('Deleted'); if (cur === id) return home() }
+    else if (a === 'rename') { const n = prompt('History name', (jobs.find(j => j.id === id) || {}).name || ''); if (n == null) return; await post(`/jobs/${id}/rename`, { name: n }) }
+    else if (a === 'recheck') { const r = await post(`/jobs/${id}/recheck`); toast('Re-check started'); return openJob(r.id) }
+    else await post(`/jobs/${id}/${a}`);
+  } catch (e) { toast(e.message) }
+  cur ? loadJob() : loadList();
+}
+
+/* ---------- job view ---------- */
+function openJob(id) {
+  cur = id; hl = []; maxId = minId = nextCur = 0; lastOk = -1; hq = ''; ht = -1; location.hash = 'job=' + id;
+  $('#dash').style.display = 'none'; $('#jv').style.display = 'block';
+  $('#jv').innerHTML = `<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button class="btn g s" id="bk">&larr; Back</button><h2 id="jn" style="margin:0"></h2><span id="jb"></span><div class="sp"></div><div class="acts" id="jac" style="margin:0"></div></div>
+   <div id="js"></div>
+   <h2 style="margin-top:18px">Working links <span class="ok" id="hc"></span></h2>
+   <div class="tb"><input id="hs" placeholder="search working links..."><select id="ht"><option value="-1">All link templates</option></select><button class="btn g s" id="ca">Copy all shown</button><a class="btn g s" id="dl" style="text-decoration:none">Download all (.txt)</a></div>
+   <div class="hg" id="hg"></div><div style="text-align:center;margin:14px"><button class="btn g" id="lm" style="display:none">Load more</button></div>`;
+  $('#bk').onclick = home; $('#dl').href = `/api/jobs/${id}/hits.txt`;
+  $('#hs').oninput = () => { hq = $('#hs').value.trim(); reloadHits() }; $('#ht').onchange = () => { ht = +$('#ht').value; reloadHits() };
+  $('#ca').onclick = () => copy(hl.map(h => h.url).join('\n'), `Copied ${hl.length} links`); $('#lm').onclick = moreHits;
+  loadJob();
+}
+async function loadJob() {
+  if (!cur) return; let j; try { j = await api('/jobs/' + cur) } catch (e) { if (/not found/.test(e.message)) home(); return }
+  if (prev[j.id] && prev[j.id] !== 'done' && j.state === 'done') { doneAlert(j); toast('Check completed') } prev[j.id] = j.state;
+  $('#jn').textContent = j.name; $('#jn').onclick = () => act(j.id, 'rename'); $('#jb').innerHTML = `<span class="bd ${j.state}">${j.state}</span>`;
+  $('#jac').innerHTML = (j.state === 'running' || j.state === 'queued' ? `<button class="btn g s" data-a="pause">Pause</button>` : j.state !== 'done' ? `<button class="btn s" data-a="resume">Resume</button>` : '') + `<button class="btn g s" data-a="recheck">Re-check</button><button class="btn d s" data-a="delete">Delete</button>`;
+  $('#jac').onclick = e => e.target.dataset.a && act(j.id, e.target.dataset.a);
+  const op = [...document.querySelectorAll('#js details')].map(d => d.open);
+  const sts = Object.entries(j.st).sort((a, b) => b[1] - a[1]), fin = j.chk >= j.total, errRate = j.chk > 500 ? j.er / j.chk : 0, rl = (j.st['429'] || 0) / Math.max(1, j.chk) > 0.01;
+  $('#js').innerHTML = `
+   ${errRate > .3 ? '<div class="warn">Many network errors. Check that the server can reach the target, or lower Connections.</div>' : ''}${rl ? '<div class="warn">The server is rate limiting (429). The checker backs off automatically, but fewer connections would be faster overall.</div>' : ''}
+   <div class="calc"><b>${fN(j.words)}</b> words &times; <b>${fN(j.links)}</b> links = <b>${fN(j.total)}</b> total checks.
+     Checked <b>${fN(j.chk)}</b> + remaining <b>${fN(j.remaining)}</b> = <b>${fN(j.chk + j.remaining)}</b>${fin ? ' <span class="ok">&#10003; every combination was checked</span>' : ''}
+     ${j.blank || j.invalid || (j.note.dup || 0) ? `<div class="hint">Skipped: ${fN(j.blank)} blank word lines, ${fN(j.invalid)} invalid link lines, ${fN(j.note.dup || 0)} duplicate links.${(j.note.examples || []).map(x => `<br>&bull; <code>${esc(x.line)}</code> (${esc(x.why)})`).join('')}</div>` : ''}</div>
+   <div class="stats">
+    <div class="st"><small>Progress</small><div class="v">${j.pct}%</div><div class="bar"><i style="width:${Math.min(100, j.pct)}%"></i></div><div class="s2">${fN(j.chk)} / ${fN(j.total)}</div></div>
+    <div class="st"><small>Working links found</small><div class="v ok">${fN(j.ok)}</div><div class="s2">${j.ni ? fN(j.ni) + ' returned 200 but were not images' : 'status 200/206'}</div></div>
+    <div class="st"><small>Speed</small><div class="v">${fN(j.rps)}<span style="font-size:14px;color:var(--m)"> /s</span></div><div class="s2">avg ${fN(j.avg)}/s &middot; peak ${fN(j.pk)}/s</div></div>
+    <div class="st"><small>Time left</small><div class="v">${j.state === 'running' ? fD(j.eta) : j.state === 'done' ? 'Done' : '-'}</div><div class="s2">${j.state === 'running' && j.eta != null ? 'finishes ' + new Date(Date.now() + j.eta * 1000).toLocaleString() : 'elapsed ' + fD(j.elapsed)}</div></div>
+    <div class="st"><small>Elapsed</small><div class="v">${fD(j.elapsed)}</div><div class="s2">started ${j.started ? new Date(j.started * 1000).toLocaleString() : '-'}</div></div>
+    <div class="st"><small>Network errors / retries</small><div class="v">${fN(j.er)} <span style="font-size:14px;color:var(--m)">/ ${fN(j.rt)}</span></div><div class="s2">${j.opts.conns} connections, ${j.shards.length} shard(s), ${esc(j.opts.method)}</div></div></div>
+   <div class="st" style="margin-bottom:10px"><small>Status codes (all ${fN(j.chk)} responses)</small>${sts.map(([k, v]) => `<span class="chip ${k == 200 || k == 206 ? 'g' : ''}">${k}: ${fN(v)}</span>`).join('') || '<span class="s2">waiting for the first results...</span>'}</div>
+   ${j.state === 'running' && j.last ? `<div class="now">checking: ${esc(j.last)}</div>` : ''}
+   ${j.recent.length ? `<div class="st" style="margin-bottom:10px"><small>Latest finds</small>${j.recent.map(r => `<span class="chip g">${esc(r.word)}</span>`).join('')}</div>` : ''}
+   <details ${j.tpls.length <= 6 ? 'open' : ''}><summary>Per link template (${j.tpls.length})</summary><table><tr><th>Link template</th><th>Progress</th><th>Working</th></tr>${j.tpls.map(t => `<tr><td class="u">${esc(t.url)}</td><td style="min-width:120px"><div class="bar"><i style="width:${t.done / j.words * 100}%"></i></div></td><td class="ok">${fN(t.ok)}</td></tr>`).join('')}</table></details>
+   <details><summary>Shards</summary><table><tr><th>#</th><th>Range</th><th>Checked</th><th>Speed</th></tr>${j.shards.map(s => `<tr><td>${s.no}</td><td>${fN(s.lo)} - ${fN(s.hi)}</td><td>${fN(s.chk)} / ${fN(s.hi - s.lo)}${s.fin ? ' &#10003;' : ''}</td><td>${fN(s.rps)}/s</td></tr>`).join('')}</table></details>`;
+  document.querySelectorAll('#js details').forEach((d, i) => { if (op[i] !== undefined) d.open = op[i] });
+  const sel = $('#ht'); if (sel.options.length - 1 !== j.tpls.length) { sel.innerHTML = '<option value="-1">All link templates</option>' + j.tpls.map((t, i) => `<option value="${i}">${esc(t.url.replace(/^https?:\/\//, '').slice(0, 70))}</option>`).join(''); sel.value = ht }
+  $('#hc').textContent = `(${fN(j.ok)})`;
+  if (j.ok !== lastOk) { lastOk = j.ok; hl.length && !hq && ht < 0 ? fresh() : (hl.length ? 0 : reloadHits()) }
+}
+function card(h) {
+  const n = (h.url.split('/').pop() || h.word);
+  return `<div class="hc" data-id="${h.id}"><div class="im"><img loading="lazy" referrerpolicy="no-referrer" src="${esc(h.url)}" alt="" onerror="this.style.display='none'"></div><div class="bd2"><div class="w">${esc(h.word)}</div><div class="u2">${esc(h.url)}</div><div class="s2" style="color:var(--m);font-size:12px">${h.status} &middot; ${esc(h.ctype || '')} ${h.size != null ? '&middot; ' + fN(h.size) + ' B' : ''}</div><div class="b"><button class="cp" data-u="${esc(h.url)}">Copy link</button><a href="${esc(h.url)}" target="_blank" rel="noopener">Open</a></div></div></div>`;
+}
+$('#jv').addEventListener('click', e => { const b = e.target.closest('.cp'); if (b) copy(b.dataset.u, 'Link copied') });
+function copy(t, m) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast(m), () => { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast(m) }) }
+const hq_url = (before, limit = 48) => `/jobs/${cur}/hits?limit=${limit}&before=${before}&q=${encodeURIComponent(hq)}&tpl=${ht}`;
+async function reloadHits() { hl = []; maxId = minId = nextCur = 0; $('#hg').innerHTML = ''; const r = await api(hq_url(0)); add(r, false) }
+async function fresh() { const r = await api(hq_url(0)); const n = r.items.filter(h => h.id > maxId); if (n.length) { hl = n.concat(hl); maxId = n[0].id; $('#hg').insertAdjacentHTML('afterbegin', n.map(card).join('')) } }
+async function moreHits() { if (!nextCur) return; add(await api(hq_url(nextCur)), true) }
+function add(r, append) { if (r.items.length) { hl = hl.concat(r.items); maxId = Math.max(maxId, r.items[0].id); $('#hg').insertAdjacentHTML('beforeend', r.items.map(card).join('')) } nextCur = r.next; $('#lm').style.display = nextCur ? '' : 'none'; if (!hl.length) $('#hg').innerHTML = '<div style="color:var(--m)">No working links yet.</div>' }
+
+setInterval(() => { if (!ME) return; cur ? loadJob() : loadList() }, 1500);
+setInterval(async () => { if (ME && cur) { try { watch(await api('/jobs')) } catch {} } }, 8000);
+boot();
+</script></body></html>

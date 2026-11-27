@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: linkscan
+    runtime: python
+    plan: standard            # more CPU = faster checks. jobs run in separate processes on every core.
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --loop asyncio --no-access-log --timeout-keep-alive 30
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: DATA_DIR
+        value: /data
+      - key: SIGNUP
+        value: "1"            # set to 0 after you created your accounts
+      - key: MAX_JOBS
+        value: "2"
+    disk:
+      name: linkscan-data
+      mountPath: /data
+      sizeGB: 10
