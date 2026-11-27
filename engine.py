@@ -1,6 +1,7 @@
 """LinkScan engine: one process per shard. Raw asyncio HTTP/1.1 client (keep-alive, optional pipelining),
 exact resumable checkpoints (watermark), results written straight to SQLite."""
-import asyncio, itertools, json, os, socket, sqlite3, ssl, sys, time, traceback
+import asyncio, itertools, json, os, random, socket, sqlite3, ssl, sys, time, traceback
+from collections import deque
 from urllib.parse import quote, urlsplit
 
 PH = '(Word)'
@@ -31,9 +32,12 @@ def connect(path):
 def blank():
     return {'chk': 0, 'ok': 0, 'er': 0, 'rt': 0, 'ni': 0, 'st': {}}
 
-def merge(d, s):
-    for k in ('chk', 'ok', 'er', 'rt', 'ni'): d[k] += s[k]
-    for k, v in s['st'].items(): d['st'][k] = d['st'].get(k, 0) + v
+def merge(d, s, sg=1):
+    for k in ('chk', 'ok', 'er', 'rt', 'ni'): d[k] += sg * s[k]
+    for k, v in s['st'].items():
+        n = d['st'].get(k, 0) + sg * v
+        if n: d['st'][k] = n
+        else: d['st'].pop(k, None)
 
 def parse_tpl(t):
     """returns ((scheme, host, port), path_template_with_placeholder)"""
@@ -64,15 +68,19 @@ class Shard:
         s.links = [x for x in open(os.path.join(d, 'links.txt'), encoding='utf-8').read().split('\n') if x]
         s.tpl = [parse_tpl(t) for t in s.links]
         s.nw = max(1, int(o.get('conns', 400)) // int(sh_count(s.db, jid)))
-        s.timeout = float(o.get('timeout', 12)); s.ct = min(8.0, s.timeout)
-        s.retries = int(o.get('retries', 2)); s.depth = max(1, min(32, int(o.get('depth', 1))))
+        s.timeout = float(o.get('timeout', 8)); s.ct = min(5.0, s.timeout)
+        s.retries = int(o.get('retries', 2))
+        s.maxd = max(1, min(64, int(o.get('depth', 8))))
+        if s.maxd <= 1 and not o.get('nopipe'): s.maxd = 8   # old jobs stored depth 1 as a default: upgrade to adaptive pipelining
+        s.depth = min(s.maxd, 8); s.good = s.bad = 0; s.pen = 0.0; s.lat = 0.0; s.lat_s = 0.0; s.lat_n = 0
+        s.infl = blank(); s.hist = deque(maxlen=16)
         m = o.get('method', 'auto'); s.use_get = m == 'get'; s.auto = m == 'auto'
         s.req_img = bool(o.get('require_image', True)); s.enc = bool(o.get('encode', True))
         s.ck = blank(); s.ck.update(json.loads(sh['ck'] or '{}')); s.ckdone = sh['done']
         s.live = json.loads(json.dumps(s.ck))
         s.hits, s.fin, s.mk, s.k = [], {}, 0, 0
         s.stop = s.prod_done = s.end = False
-        s.rt_pend = 0; s.rps = 0.0; s.pk = 0.0; s.last = ''; s.cool = 0.0
+        s.rt_pend = 0; s.rps = 0.0; s.pk = 0.0; s.last = ''
         s.dns, s.rr, s.tails = {}, 0, {}
 
     # ---------- network ----------
@@ -111,21 +119,23 @@ class Shard:
         return st, ct, cl, close
 
     async def _part(s, ws, org, part, get):
-        reqs = b''.join(s.req(org, p, get) for p in part); attempt = 0
+        reqs = b''.join(s.req(org, p, get) for p in part); attempt = 0; piped = len(part) > 1
         while True:
             c = ws.get(org); reused = c is not None
             try:
                 if c is None: c = ws[org] = await s.connect(org)
-                c[1].write(reqs); res = []; closed = False
-                async with asyncio.timeout(s.timeout * (1 + len(part) // 4)):
+                t0 = time.monotonic(); c[1].write(reqs); res = []; closed = False
+                async with asyncio.timeout(s.timeout * (1 + len(part) // 8)):
                     for _ in part:
                         st, ct, cl, close = await s.read_resp(c[0], get)
                         res.append((st, ct, cl))
                         if close: closed = True; break
+                s.lat_s += time.monotonic() - t0; s.lat_n += 1
                 if closed:
                     c[1].close(); ws.pop(org, None)
-                for p in part[len(res):]:  # server closed a pipelined connection early: finish the rest one by one
-                    res += await s._part(ws, org, [p], get)
+                if len(res) < len(part):  # server cut the pipeline: finish the rest one by one
+                    s.bad += 1
+                    for p in part[len(res):]: res += await s._part(ws, org, [p], get)
                 return res
             except (OSError, EOFError, asyncio.IncompleteReadError, asyncio.LimitOverrunError, asyncio.TimeoutError, ssl.SSLError, ValueError):
                 old = ws.pop(org, None)
@@ -133,25 +143,39 @@ class Shard:
                     try: old[1].close()
                     except Exception: pass
                 if reused: continue  # stale keep-alive connection: reconnect for free
+                if piped: return [(0, b'', None)] * len(part)
                 attempt += 1
                 if attempt > s.retries: return [(0, b'', None)] * len(part)
                 s.rt_pend += 1; await asyncio.sleep(0.1 * attempt)
 
+    def shrink(s): s.depth = max(1, s.depth // 2); s.good = 0
+
     async def fetch(s, ws, org, rest, words):
         paths = [rest.replace(PH, quote(w, safe='') if s.enc else w) for w in words]
-        if s.cool > time.time(): await asyncio.sleep(s.cool - time.time())
-        out = []; get = s.use_get; D = 1 if get else s.depth
-        for i in range(0, len(paths), D):
-            part = paths[i:i + D]; r = await s._part(ws, org, part, get)
+        if s.pen > 0.02: await asyncio.sleep(s.pen * (0.5 + random.random()))
+        out = []; get = s.use_get; i = 0
+        while i < len(paths):
+            part = paths[i:i + s.depth]; i += len(part)
+            r = await s._part(ws, org, part, get)
+            if len(part) > 1 and (s.bad or any(x[0] == 0 for x in r)):  # pipelining not working here: retry failures singly, halve the window
+                s.bad = 0; s.shrink()
+                for j, x in enumerate(r):
+                    if x[0] == 0: r[j] = (await s._part(ws, org, [part[j]], get))[0]
+            else:
+                s.good += len(part) if len(part) == 1 else 1
+                if s.good >= (150 if s.depth > 1 else 3000) and s.depth < s.maxd: s.depth = max(2, min(s.maxd, s.depth * 2)); s.good = 0
             if s.auto and not get and any(x[0] in (405, 501) for x in r):
-                s.use_get = get = True; D = 1; r = []
+                s.use_get = get = True; r = []
                 for p in part: r += await s._part(ws, org, [p], True)
             out += r
-        for a in range(s.retries):  # rate limited / gateway errors: back off and retry only those
-            bad = [i for i, r in enumerate(out) if r[0] in THR]
-            if not bad: break
-            s.cool = time.time() + 1 + a; s.rt_pend += len(bad); await asyncio.sleep(1 + a)
-            for i in bad: out[i] = (await s._part(ws, org, [paths[i]], get))[0]
+        thr = [k for k, r in enumerate(out) if r[0] in THR]  # rate limited: adaptive slow-down instead of freezing everything
+        for a in range(s.retries):
+            if not thr: break
+            s.pen = min(5.0, s.pen + 0.25 * len(thr) ** 0.5); s.rt_pend += len(thr)
+            await asyncio.sleep(0.6 * (a + 1) + random.random() * 0.6)
+            for k in thr: out[k] = (await s._part(ws, org, [paths[k]], get))[0]
+            thr = [k for k in thr if out[k][0] in THR]
+        if thr: s.pen = min(5.0, s.pen + 0.25 * len(thr) ** 0.5)
         return out
 
     # ---------- batches ----------
@@ -166,27 +190,26 @@ class Shard:
 
     async def do_batch(s, ws, li, lines):
         org, rest = s.tpl[li]; words = [x.rstrip('\r\n') for x in lines]
-        sm = blank(); sm['chk'] = len(words); hits = []; redo = []
-        D = 1 if s.use_get else s.depth
-        for i in range(0, len(words), max(D, 1) * 4):
+        sm = blank(); redo = []; i = 0
+        while i < len(words):
             if s.stop: return None
-            chunk = words[i:i + D * 4]; res = await s.fetch(ws, org, rest, chunk)
+            chunk = words[i:i + max(1, s.depth) * 4]; i += len(chunk)
+            res = await s.fetch(ws, org, rest, chunk); cc = blank(); cc['chk'] = len(chunk)
             for w, r in zip(chunk, res):
                 if r[0] == 0: redo.append(w)
-                else: s.classify(sm, hits, li, w, r)
+                else: s.classify(cc, s.hits, li, w, r)
+            merge(sm, cc); merge(s.infl, cc)
         if redo and not s.stop:  # second chance for network failures
-            await asyncio.sleep(1)
+            await asyncio.sleep(0.5)
             for w in redo:
-                r = (await s.fetch(ws, org, rest, [w]))[0]
-                s.classify(sm, hits, li, w, r)
+                r = (await s.fetch(ws, org, rest, [w]))[0]; cc = blank(); s.classify(cc, s.hits, li, w, r); merge(sm, cc); merge(s.infl, cc)
         if s.stop: return None
         sm['rt'] = s.rt_pend; s.rt_pend = 0
-        s.last = hits[-1][1] if hits else s.links[li].replace(PH, quote(words[-1], safe=''))
-        s.hits += hits
+        s.last = s.links[li].replace(PH, quote(words[-1], safe=''))
         return sm
 
     def complete(s, k, sm):
-        merge(s.live, sm); s.fin[k] = sm
+        merge(s.live, sm); merge(s.infl, sm, -1); s.fin[k] = sm
         while s.mk in s.fin:  # advance the exact watermark in order
             b = s.fin.pop(s.mk); merge(s.ck, b); s.ckdone += b['chk']; s.mk += 1
 
@@ -217,13 +240,18 @@ class Shard:
                 while not s.stop:
                     chunk = list(itertools.islice(it, B))
                     if not chunk: break
-                    await s.q.put((s.k, li, chunk)); s.k += 1; idx += len(chunk); got += len(chunk)
+                    item = (s.k, li, chunk)
+                    while not s.stop:  # never block forever on a full queue: pause/stop must always get through
+                        try: await asyncio.wait_for(s.q.put(item), 1.0); break
+                        except asyncio.TimeoutError: pass
+                    if s.stop: break
+                    s.k += 1; idx += len(chunk); got += len(chunk)
             if got < n_pass and not s.stop: raise RuntimeError('words file shorter than expected')
 
     # ---------- persistence ----------
     def flush(s, fin=0):
         hits, s.hits = s.hits, []
-        live = dict(s.live); live['pk'] = round(s.pk, 1)
+        live = json.loads(json.dumps(s.live)); merge(live, s.infl); live['rt'] += s.rt_pend; live['pk'] = round(s.pk, 1); live['lat'] = round(s.lat); live['dep'] = s.depth
         try:
             s.db.execute('begin immediate')
             if hits: s.db.executemany('insert or ignore into hits(job_id,url,word,tpl,status,ctype,size,ts) values (?,?,?,?,?,?,?,?)', hits)
@@ -236,11 +264,13 @@ class Shard:
             s.hits = hits + s.hits; raise
 
     async def ticker(s):
-        prev, t0 = s.live['chk'], time.time()
+        s.hist.append((time.time(), s.live['chk'] + s.infl['chk']))
         while not s.end:
             await asyncio.sleep(1)
-            now = time.time(); inst = (s.live['chk'] - prev) / max(now - t0, 1e-3); prev, t0 = s.live['chk'], now
-            s.rps = inst if s.rps == 0 else 0.6 * s.rps + 0.4 * inst; s.pk = max(s.pk, s.rps)
+            now = time.time(); tot = s.live['chk'] + s.infl['chk']; s.hist.append((now, tot))
+            t0, c0 = s.hist[0]; s.rps = (tot - c0) / max(now - t0, 1e-3); s.pk = max(s.pk, s.rps)  # rolling ~15s window: smooth, no bursty ETA
+            if s.lat_n: s.lat = s.lat_s / s.lat_n * 1000
+            s.lat_s = 0.0; s.lat_n = 0; s.pen = s.pen * 0.85 if s.pen > 0.02 else 0.0
             row = s.db.execute('select state from jobs where id=?', (s.jid,)).fetchone()
             if not row or row['state'] != 'running': s.stop = True
             try: s.flush()
