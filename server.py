@@ -1,4 +1,4 @@
-import os, re, json, time, base64, shutil, hashlib, secrets, asyncio, traceback, multiprocessing as mp
+import os, re, math, json, time, base64, shutil, hashlib, secrets, asyncio, traceback, multiprocessing as mp
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -8,7 +8,16 @@ MB = 1 << 20
 DATA = Path(os.getenv('DATA_DIR', './data')).resolve(); (DATA / 'jobs').mkdir(parents=True, exist_ok=True)
 DBP = str(DATA / 'app.db'); HERE = Path(__file__).parent
 MAX_JOBS = int(os.getenv('MAX_JOBS', '2'))
-PROCS = max(1, int(os.getenv('ENGINE_PROCS', os.cpu_count() or 1)))
+def cpus():  # real CPU budget of the container (os.cpu_count() reports the whole host on Render and would spawn far too many processes)
+    n = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else (os.cpu_count() or 1)
+    try:
+        q, p = open('/sys/fs/cgroup/cpu.max').read().split()
+        if q != 'max': n = min(n, max(1, math.ceil(int(q) / int(p))))
+    except Exception:
+        try: n = min(n, max(1, math.ceil(int(open('/sys/fs/cgroup/cpu/cpu.cfs_quota_us').read()) / int(open('/sys/fs/cgroup/cpu/cpu.cfs_period_us').read()))))
+        except Exception: pass
+    return max(1, n)
+PROCS = max(1, int(os.getenv('ENGINE_PROCS', cpus())))
 SIGNUP = os.getenv('SIGNUP', '1') == '1'
 MAX_TOTAL = int(os.getenv('MAX_TOTAL', '1000000000'))
 DB = engine.connect(DBP); DB.executescript(engine.SCHEMA)  # used only from the event-loop thread
@@ -151,8 +160,8 @@ def make_shards(jid, total, procs):
     for i in range(P): DB.execute('insert into shards(job_id,no,lo,hi,ck) values (?,?,?,?,?)', (jid, i, i * total // P, (i + 1) * total // P, '{}'))
 
 @app.post('/api/jobs')
-async def create(req: Request, name: str = Form(''), wordlist: UploadFile = File(...), linklist: UploadFile = File(...), conns: int = Form(400), timeout: int = Form(12),
-                 retries: int = Form(2), method: str = Form('auto'), depth: int = Form(1), require_image: str = Form('1'), encode: str = Form('1'), procs: int = Form(0)):
+async def create(req: Request, name: str = Form(''), wordlist: UploadFile = File(...), linklist: UploadFile = File(...), conns: int = Form(400), timeout: int = Form(8),
+                 retries: int = Form(2), method: str = Form('auto'), depth: int = Form(8), nopipe: str = Form('0'), require_image: str = Form('1'), encode: str = Form('1'), procs: int = Form(0)):
     u = me(req); jid = secrets.token_hex(5); jd = DATA / 'jobs' / jid; tw, tl = DATA / f'up-{jid}-w', DATA / f'up-{jid}-l'
     try:
         await save_upload(wordlist, tw, 400 * MB); await save_upload(linklist, tl, 100 * MB)
@@ -164,8 +173,8 @@ async def create(req: Request, name: str = Form(''), wordlist: UploadFile = File
         raise HTTPException(400, 'wordlist has no words' if info['words'] == 0 else 'no valid links. Every link must contain the (Word) placeholder, e.g. https://site.com/path/(Word)_1202.png')
     total = info['words'] * info['links']
     if total > MAX_TOTAL: shutil.rmtree(jd, ignore_errors=True); raise HTTPException(400, f'{total:,} combinations is over the limit ({MAX_TOTAL:,})')
-    opts = {'conns': clampi(conns, 10, 3000, 400), 'timeout': clampi(timeout, 3, 60, 12), 'retries': clampi(retries, 0, 5, 2), 'method': method if method in ('auto', 'head', 'get') else 'auto',
-            'depth': clampi(depth, 1, 32, 1), 'require_image': require_image == '1', 'encode': encode == '1', 'batch': 100}
+    opts = {'conns': clampi(conns, 10, 3000, 400), 'timeout': clampi(timeout, 3, 60, 8), 'retries': clampi(retries, 0, 5, 2), 'method': method if method in ('auto', 'head', 'get') else 'auto',
+            'depth': clampi(depth, 1, 64, 8), 'nopipe': nopipe == '1', 'require_image': require_image == '1', 'encode': encode == '1', 'batch': 100}
     nm = (name or '').strip()[:60] or f'Check {time.strftime("%Y-%m-%d %H:%M")}'
     DB.execute('insert into jobs(id,user_id,name,state,created,words,links,total,invalid,blank,opts,note) values (?,?,?,?,?,?,?,?,?,?,?,?)',
                (jid, u['id'], nm, 'queued', int(time.time()), info['words'], info['links'], total, info['invalid'], info['blank'], json.dumps(opts), json.dumps({'dup': info['dup'], 'examples': info['examples']})))
@@ -173,15 +182,16 @@ async def create(req: Request, name: str = Form(''), wordlist: UploadFile = File
 
 # ---------------- views ----------------
 def agg(j, shs):
-    live = engine.blank(); rps = pk = 0; last = ''; lu = 0; now = time.time(); sh = []
+    live = engine.blank(); rps = pk = 0; last = ''; lu = 0; now = time.time(); sh = []; lats = []; dep = 0
     for s in shs:
-        l = json.loads(s['live']) if s['live'] else engine.blank(); l.setdefault('pk', 0); pk += l['pk']; engine.merge(live, l)
+        l = json.loads(s['live']) if s['live'] else engine.blank(); l.setdefault('pk', 0); pk += l['pk']; engine.merge(live, l); dep = max(dep, l.get('dep', 0))
+        if l.get('lat'): lats.append(l['lat'])
         r = s['rps'] if (j['state'] == 'running' and now - s['upd'] < 6) else 0; rps += r
         if s['upd'] >= lu and s['last']: lu = s['upd']; last = s['last']
         sh.append({'no': s['no'], 'lo': s['lo'], 'hi': s['hi'], 'chk': l['chk'], 'rps': round(r), 'fin': s['fin']})
-    total = j['total']; rem = max(0, total - live['chk'])
+    total = j['total']; rem = max(0, total - live['chk']); avg = round(live['chk'] / j['active']) if j['active'] > 5 else 0; rate = rps if rps > 1 else avg
     return {**live, 'rps': round(rps), 'pk': round(pk), 'last': last, 'shards': sh, 'remaining': rem, 'pct': round(live['chk'] / total * 100, 3) if total else 0,
-            'eta': round(rem / rps) if rps > 1 and j['state'] == 'running' else None, 'avg': round(live['chk'] / j['active']) if j['active'] > 5 else 0}
+            'eta': round(rem / rate) if rate > 0 and j['state'] == 'running' else None, 'avg': avg, 'lat': round(sum(lats) / len(lats)) if lats else 0, 'dep': dep}
 def view(j, shs):
     return {'id': j['id'], 'name': j['name'], 'state': j['state'], 'created': j['created'], 'started': j['started'], 'finished': j['finished'], 'words': j['words'], 'links': j['links'],
             'total': j['total'], 'invalid': j['invalid'], 'blank': j['blank'], 'opts': json.loads(j['opts']), 'note': json.loads(j['note'] or '{}'), 'elapsed': round(j['active']), **agg(j, shs)}
@@ -251,8 +261,11 @@ async def act(jid: str, act: str, req: Request):
         for f in ('words.txt', 'links.txt'):
             try: os.link(DATA / 'jobs' / jid / f, nd / f)
             except OSError: shutil.copy(DATA / 'jobs' / jid / f, nd / f)
+        o = json.loads(j['opts'])
+        if o.get('depth', 1) <= 1 and not o.get('nopipe'): o['depth'] = 8  # earlier jobs defaulted to no pipelining
+        o['timeout'] = min(o.get('timeout', 8), 8)
         DB.execute('insert into jobs(id,user_id,name,state,created,words,links,total,invalid,blank,opts,note) values (?,?,?,?,?,?,?,?,?,?,?,?)',
-                   (nid, j['user_id'], (re.sub(r' \(re-check.*\)$', '', j['name']) + ' (re-check)')[:60], 'queued', int(time.time()), j['words'], j['links'], j['total'], j['invalid'], j['blank'], j['opts'], j['note']))
+                   (nid, j['user_id'], (re.sub(r' \(re-check.*\)$', '', j['name']) + ' (re-check)')[:60], 'queued', int(time.time()), j['words'], j['links'], j['total'], j['invalid'], j['blank'], json.dumps(o), j['note']))
         make_shards(nid, j['total'], 0); return {'id': nid}
     else: raise HTTPException(400, 'unknown action')
     return {'ok': 1}
