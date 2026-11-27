@@ -65,11 +65,12 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
     <label>linklist.txt (every link must contain <code>(Word)</code>)</label><div class="file"><input type="file" id="fl" accept=".txt,text/plain"></div>
     <div class="hint">Example link: <code>https://dl.dir.freefiremobile.com/common/Local/IND/config/(Word)_1202_BD-256x107_en.png</code><br>Word <code>Ben10Ring</code> becomes <code>.../Ben10Ring_1202_BD-256x107_en.png</code></div>
     <details><summary>Advanced speed settings</summary>
-     <div class="row"><div><label>Connections</label><input id="o_c" type="number" value="400"></div><div><label>Timeout (s)</label><input id="o_t" type="number" value="12"></div></div>
-     <div class="row"><div><label>Retries</label><input id="o_r" type="number" value="2"></div><div><label>Pipelining depth</label><input id="o_d" type="number" value="1"></div></div>
+     <div class="row"><div><label>Connections</label><input id="o_c" type="number" value="400"></div><div><label>Timeout (s)</label><input id="o_t" type="number" value="8"></div></div>
+     <div class="row"><div><label>Retries</label><input id="o_r" type="number" value="2"></div><div><label>Pipelining (max requests in flight per connection)</label><input id="o_d" type="number" value="8"></div></div>
      <div class="row"><div><label>Method</label><select id="o_m"><option value="auto">Auto (HEAD, falls back to GET)</option><option value="head">HEAD only</option><option value="get">GET (range 0-0)</option></select></div><div><label>Shards (CPU processes, 0 = auto)</label><input id="o_p" type="number" value="0"></div></div>
      <label class="chk"><input type="checkbox" id="o_i" checked> Only count image responses as working</label>
      <label class="chk"><input type="checkbox" id="o_e" checked> URL-encode words</label>
+     <label class="chk"><input type="checkbox" id="o_n"> Disable pipelining (only if the target breaks with it)</label>
      <div class="hint">More connections is faster but be considerate to the target server. If you see many 429 status codes, lower it.</div></details>
     <div class="err" id="ne"></div><div class="bar" id="upb" style="display:none;margin-top:10px"><i style="width:0"></i></div>
     <button class="btn" id="go" style="margin-top:12px;width:100%">Upload and start checking</button></div>
@@ -142,7 +143,7 @@ $('#go').onclick = async () => {
   if (!fw || !fl) return ne.textContent = 'Choose both wordlist.txt and linklist.txt';
   const head = await fl.slice(0, 200000).text(); if (!/\(word\)/i.test(head)) return ne.textContent = 'The (Word) placeholder is required in the links, e.g. https://site.com/path/(Word)_1202.png';
   const fd = new FormData(); fd.append('name', $('#nm').value); fd.append('wordlist', fw); fd.append('linklist', fl);
-  fd.append('conns', $('#o_c').value); fd.append('timeout', $('#o_t').value); fd.append('retries', $('#o_r').value); fd.append('depth', $('#o_d').value); fd.append('method', $('#o_m').value); fd.append('procs', $('#o_p').value);
+  fd.append('conns', $('#o_c').value); fd.append('timeout', $('#o_t').value); fd.append('retries', $('#o_r').value); fd.append('depth', $('#o_d').value); fd.append('nopipe', $('#o_n').checked ? '1' : '0'); fd.append('method', $('#o_m').value); fd.append('procs', $('#o_p').value);
   fd.append('require_image', $('#o_i').checked ? '1' : '0'); fd.append('encode', $('#o_e').checked ? '1' : '0');
   const x = new XMLHttpRequest(), pb = $('#upb'); pb.style.display = 'block'; $('#go').disabled = true;
   x.upload.onprogress = e => { if (e.lengthComputable) pb.firstChild.style.width = (e.loaded / e.total * 100) + '%' };
@@ -198,14 +199,14 @@ async function loadJob() {
   const op = [...document.querySelectorAll('#js details')].map(d => d.open);
   const sts = Object.entries(j.st).sort((a, b) => b[1] - a[1]), fin = j.chk >= j.total, errRate = j.chk > 500 ? j.er / j.chk : 0, rl = (j.st['429'] || 0) / Math.max(1, j.chk) > 0.01;
   $('#js').innerHTML = `
-   ${errRate > .3 ? '<div class="warn">Many network errors. Check that the server can reach the target, or lower Connections.</div>' : ''}${rl ? '<div class="warn">The server is rate limiting (429). The checker backs off automatically, but fewer connections would be faster overall.</div>' : ''}
+   ${j.chk > 300 && j.lat > 3000 ? `<div class="warn">Responses from the target are very slow (${fN(j.lat)} ms round trip). The target may be throttling this server. Speed is limited by the target, not by LinkScan.</div>` : ''}${errRate > .3 ? '<div class="warn">Many network errors. Check that the server can reach the target, or lower Connections.</div>' : ''}${rl ? '<div class="warn">The server is rate limiting (429). The checker backs off automatically, but fewer connections would be faster overall.</div>' : ''}
    <div class="calc"><b>${fN(j.words)}</b> words &times; <b>${fN(j.links)}</b> links = <b>${fN(j.total)}</b> total checks.
      Checked <b>${fN(j.chk)}</b> + remaining <b>${fN(j.remaining)}</b> = <b>${fN(j.chk + j.remaining)}</b>${fin ? ' <span class="ok">&#10003; every combination was checked</span>' : ''}
      ${j.blank || j.invalid || (j.note.dup || 0) ? `<div class="hint">Skipped: ${fN(j.blank)} blank word lines, ${fN(j.invalid)} invalid link lines, ${fN(j.note.dup || 0)} duplicate links.${(j.note.examples || []).map(x => `<br>&bull; <code>${esc(x.line)}</code> (${esc(x.why)})`).join('')}</div>` : ''}</div>
    <div class="stats">
     <div class="st"><small>Progress</small><div class="v">${j.pct}%</div><div class="bar"><i style="width:${Math.min(100, j.pct)}%"></i></div><div class="s2">${fN(j.chk)} / ${fN(j.total)}</div></div>
     <div class="st"><small>Working links found</small><div class="v ok">${fN(j.ok)}</div><div class="s2">${j.ni ? fN(j.ni) + ' returned 200 but were not images' : 'status 200/206'}</div></div>
-    <div class="st"><small>Speed</small><div class="v">${fN(j.rps)}<span style="font-size:14px;color:var(--m)"> /s</span></div><div class="s2">avg ${fN(j.avg)}/s &middot; peak ${fN(j.pk)}/s</div></div>
+    <div class="st"><small>Speed</small><div class="v">${fN(j.rps)}<span style="font-size:14px;color:var(--m)"> /s</span></div><div class="s2">avg ${fN(j.avg)}/s &middot; peak ${fN(j.pk)}/s${j.lat ? ` &middot; round trip ${fN(j.lat)} ms &middot; pipeline x${j.dep}` : ''}</div></div>
     <div class="st"><small>Time left</small><div class="v">${j.state === 'running' ? fD(j.eta) : j.state === 'done' ? 'Done' : '-'}</div><div class="s2">${j.state === 'running' && j.eta != null ? 'finishes ' + new Date(Date.now() + j.eta * 1000).toLocaleString() : 'elapsed ' + fD(j.elapsed)}</div></div>
     <div class="st"><small>Elapsed</small><div class="v">${fD(j.elapsed)}</div><div class="s2">started ${j.started ? new Date(j.started * 1000).toLocaleString() : '-'}</div></div>
     <div class="st"><small>Network errors / retries</small><div class="v">${fN(j.er)} <span style="font-size:14px;color:var(--m)">/ ${fN(j.rt)}</span></div><div class="s2">${j.opts.conns} connections, ${j.shards.length} shard(s), ${esc(j.opts.method)}</div></div></div>
